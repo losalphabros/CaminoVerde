@@ -235,7 +235,7 @@ function armarCita(d, base) {
     cuando = "URGENTE, lo antes posible";
     detalle = "\ud83d\udcde El Lic. Sergio Hern\u00e1ndez ya tiene tu aviso como *urgente* y te contacta a este n\u00famero lo antes posible.\n\nSi hay alg\u00fan peligro, llama al 911.";
   } else if (d.modalidad === "jueves") {
-    const tj = textoJueves(base);
+    const tj = "el " + nombreDia(proximoJueves(base));
     cuando = "Visita jueves " + nombreDia(proximoJueves(base)) + ", 9 am a 12 pm";
     detalle = "\ud83d\udccd Te esperamos " + tj + ", de 9 am a 12 pm, en el *Centro Comunitario Camino Verde Ley Cortez* (Blvd. Baja California 6675), junto al Centro de Justicia para la Mujer. Es sin cita.\n\nC\u00f3mo llegar: https://maps.app.goo.gl/EuTFL4y6tYzpeJUV9\nLleva tu identificaci\u00f3n y los papeles que tengas de tu caso.";
   } else {
