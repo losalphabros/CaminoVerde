@@ -7,6 +7,7 @@
 const express = require("express");
 const axios   = require("axios");
 const { google } = require("googleapis");
+const ia = require("./ia");
 
 const app = express();
 app.use(express.json());
@@ -18,6 +19,9 @@ const PHONE_NUMBER_ID = process.env.PHONE_NUMBER_ID || "";
 const SPREADSHEET_ID  = process.env.SPREADSHEET_ID  || "";
 const GOOGLE_CREDS    = process.env.GOOGLE_CREDS    || "{}";
 const PORT            = process.env.PORT            || 3000;
+// Copia de prueba: no guarda en el CRM ni avisa al licenciado, y abre /prueba
+const MODO_PRUEBA     = process.env.MODO_PRUEBA === "1";
+const PRUEBA_CLAVE    = process.env.PRUEBA_CLAVE    || "";
 
 // Numero personal del Lic. Sergio (se configura en Railway, no en el codigo)
 const LIC_NUMERO = process.env.LAWYER_PHONE || "";
@@ -60,7 +64,7 @@ const VENTANAS = {
 
 // Mensaje de confirmacion final al cliente
 function mensajeConfirmacion(s) {
-  return `\u2705 \u00a1Listo, ${s.nombre}!\n\n\ud83d\udccb Caso: ${s.caso}\n\ud83d\udccd Colonia: ${s.colonia}\n\ud83d\udcc5 Llamada: El abogado te contactar\u00e1 en la ventana de *${s.ventana}*\n\ud83d\udcde Al n\u00famero desde el que nos escribes\n\nTambi\u00e9n puede visitarnos *sin cita* este jueves de 9am a 12pm en el *Centro Comunitario Camino Verde Ley Cort\u00e9z*, junto al Centro de Justicia para la Mujer.\n\n*S\u00edguenos en redes:*\n\ud83d\udcd8 Facebook: facebook.com/legal.caminoverde\n\ud83d\udcf8 Instagram: instagram.com/legal.caminoverde\n\nGracias por comunicarse al Despacho Jur\u00eddico Camino Verde.\nLe recordamos que la consulta no tiene costo. Usted ha dado el primer paso a su tranquilidad. El Lic. Sergio Hern\u00e1ndez se comunicar\u00e1 en el horario deseado. Que pase buen d\u00eda. \ud83c\udf3f\n\n_Despacho Jur\u00eddico Camino Verde - Hern\u00e1ndez y Asociados_`;
+  return `\u2705 \u00a1Listo, ${s.nombre}!\n\n\ud83d\udccb Caso: ${s.caso}\n\ud83d\udccd Colonia: ${s.colonia}\n\ud83d\udcc5 Llamada: El abogado te contactar\u00e1 en la ventana de *${s.ventana}*\n\ud83d\udcde Al n\u00famero desde el que nos escribes\n\nTambi\u00e9n puede visitarnos *sin cita* ${ia.textoJueves()}, de 9am a 12pm en el *Centro Comunitario Camino Verde Ley Cort\u00e9z*, junto al Centro de Justicia para la Mujer.\n\n*S\u00edguenos en redes:*\n\ud83d\udcd8 Facebook: facebook.com/legal.caminoverde\n\ud83d\udcf8 Instagram: instagram.com/legal.caminoverde\n\nGracias por comunicarse al Despacho Jur\u00eddico Camino Verde.\nLe recordamos que la consulta no tiene costo. Usted ha dado el primer paso a su tranquilidad. El Lic. Sergio Hern\u00e1ndez se comunicar\u00e1 en el horario deseado. Que pase buen d\u00eda. \ud83c\udf3f\n\n_Despacho Jur\u00eddico Camino Verde - Hern\u00e1ndez y Asociados_`;
 }
 
 // Mensaje de notificacion al Lic. Sergio
@@ -103,6 +107,7 @@ function detectarCaso(texto) {
 
 // Google Sheets: guardar prospecto
 async function guardarEnSheets(datos) {
+  if (MODO_PRUEBA) { console.log("[PRUEBA] CRM: " + JSON.stringify(datos)); return; }
   try {
     const creds = JSON.parse(GOOGLE_CREDS);
     const auth = new google.auth.GoogleAuth({
@@ -169,6 +174,7 @@ function limpiarParam(t) {
 
 // Avisar al Lic. Sergio con plantilla aprobada (llega aunque no haya escrito en 24 h)
 async function avisarLicenciado(s) {
+  if (MODO_PRUEBA) { console.log("[PRUEBA] Aviso al licenciado: " + s.nombre + " / " + s.ventana); return; }
   if (!LIC_NUMERO) {
     console.error("Falta la variable LAWYER_PHONE: no se aviso al licenciado");
     return;
@@ -200,26 +206,51 @@ async function avisarLicenciado(s) {
   } catch (err) {
     console.error("Error en plantilla de aviso: " + JSON.stringify(err.response && err.response.data));
     // Respaldo: mensaje normal (solo llega si el licenciado escribio en las ultimas 24 h)
-    await avisarLicenciado(s);
+    await enviar(LIC_NUMERO, mensajeParaLic(s));
   }
 }
 
 // Logica principal del bot
-async function procesarMensaje(telefono, texto) {
+async function procesarMensaje(telefono, texto, salida) {
   const msg = texto.trim();
+  const responder = (t) => salida ? salida.push(t) : responder(t);
 
   if (!sesiones[telefono]) sesiones[telefono] = { paso: "bienvenida" };
   const s = sesiones[telefono];
 
+  // Platica con Gemini (si hay llave). Si falla, sigue el flujo de menus.
+  if (ia.activa() && s.modo !== "fijo") {
+    try {
+      if (s.paso === "completado") {
+        s.extra = (s.extra || 0) + 1;
+        if (s.extra > 5) return responder(MENSAJE_REPETIR);
+      }
+      const r = await ia.conversar(s, msg);
+      for (const m of r.mensajes) await responder(m);
+      if (r.cita && s.paso !== "completado") {
+        s.paso = "completado";
+        const c = Object.assign({ telefono }, r.cita);
+        await guardarEnSheets(c);
+        await responder(c.confirmacion);
+        await avisarLicenciado(c);
+      }
+      return;
+    } catch (err) {
+      console.error("Error con Gemini, uso menus: " + err.message);
+      s.modo = "fijo";
+      if (s.paso !== "completado") s.paso = "bienvenida";
+    }
+  }
+
   // Conversacion terminada
   if (s.paso === "completado") {
-    return enviar(telefono, MENSAJE_REPETIR);
+    return responder(MENSAJE_REPETIR);
   }
 
   // Bienvenida
   if (s.paso === "bienvenida") {
     s.paso = "esperar_caso";
-    return enviar(telefono,
+    return responder(
       "\u00a1Hola! \ud83d\udc4b Bienvenido al Despacho Jur\u00eddico Camino Verde.\n\nEstoy aqu\u00ed para ayudarte a agendar una llamada con el Lic. Sergio Hern\u00e1ndez. Solo necesito unos datos r\u00e1pidos.\n\n" + MENU_CASOS
     );
   }
@@ -229,15 +260,15 @@ async function procesarMensaje(telefono, texto) {
     if (CASOS[msg]) {
       s.caso = CASOS[msg];
       s.paso = "esperar_nombre";
-      return enviar(telefono, "Perfecto \u2705 Tu caso es: *" + s.caso + "*.\n\n\u00bfMe puedes dar tu *nombre completo*, por favor?");
+      return responder("Perfecto \u2705 Tu caso es: *" + s.caso + "*.\n\n\u00bfMe puedes dar tu *nombre completo*, por favor?");
     }
     const detectado = detectarCaso(msg);
     if (detectado) {
       s.casoPropuesto = detectado;
       s.paso = "confirmar_caso";
-      return enviar(telefono, "Entiendo tu situaci\u00f3n. \u00bfTu caso es sobre *" + CASOS[detectado] + "*?\n\nResponde *S\u00ed* para confirmar, o escribe el n\u00famero correcto:\n\n" + MENU_CASOS);
+      return responder("Entiendo tu situaci\u00f3n. \u00bfTu caso es sobre *" + CASOS[detectado] + "*?\n\nResponde *S\u00ed* para confirmar, o escribe el n\u00famero correcto:\n\n" + MENU_CASOS);
     }
-    return enviar(telefono, "No entend\u00ed bien. Por favor escribe el *n\u00famero* que corresponde a tu caso:\n\n" + MENU_CASOS);
+    return responder("No entend\u00ed bien. Por favor escribe el *n\u00famero* que corresponde a tu caso:\n\n" + MENU_CASOS);
   }
 
   // Confirmar caso detectado
@@ -245,49 +276,49 @@ async function procesarMensaje(telefono, texto) {
     if (/^s[ii]$/i.test(msg)) {
       s.caso = CASOS[s.casoPropuesto];
       s.paso = "esperar_nombre";
-      return enviar(telefono, "Perfecto \u2705 Tu caso es: *" + s.caso + "*.\n\n\u00bfMe puedes dar tu *nombre completo*, por favor?");
+      return responder("Perfecto \u2705 Tu caso es: *" + s.caso + "*.\n\n\u00bfMe puedes dar tu *nombre completo*, por favor?");
     }
     if (CASOS[msg]) {
       s.caso = CASOS[msg];
       s.paso = "esperar_nombre";
-      return enviar(telefono, "Entendido \u2705 Tu caso es: *" + s.caso + "*.\n\n\u00bfMe puedes dar tu *nombre completo*, por favor?");
+      return responder("Entendido \u2705 Tu caso es: *" + s.caso + "*.\n\n\u00bfMe puedes dar tu *nombre completo*, por favor?");
     }
-    return enviar(telefono, "Por favor responde *S\u00ed* para confirmar, o escribe el n\u00famero de tu caso:\n\n" + MENU_CASOS);
+    return responder("Por favor responde *S\u00ed* para confirmar, o escribe el n\u00famero de tu caso:\n\n" + MENU_CASOS);
   }
 
   // Nombre
   if (s.paso === "esperar_nombre") {
-    if (msg.length < 3) return enviar(telefono, "Por favor escribe tu nombre completo para continuar.");
+    if (msg.length < 3) return responder("Por favor escribe tu nombre completo para continuar.");
     s.nombre = msg;
     s.paso   = "esperar_colonia";
-    return enviar(telefono, "Mucho gusto, *" + s.nombre + "* \ud83d\ude0a\n\n\u00bfEn qu\u00e9 *colonia o \u00e1rea* vives o tienes el problema?");
+    return responder("Mucho gusto, *" + s.nombre + "* \ud83d\ude0a\n\n\u00bfEn qu\u00e9 *colonia o \u00e1rea* vives o tienes el problema?");
   }
 
   // Colonia
   if (s.paso === "esperar_colonia") {
-    if (msg.length < 2) return enviar(telefono, "Por favor ind\u00edcame la colonia o \u00e1rea.");
+    if (msg.length < 2) return responder("Por favor ind\u00edcame la colonia o \u00e1rea.");
     s.colonia = msg;
     s.paso    = "esperar_descripcion";
-    return enviar(telefono, "Gracias \u2705\n\nCu\u00e9ntame brevemente tu situaci\u00f3n (en 2 o 3 oraciones). Esto es para que el abogado llegue preparado a la llamada.");
+    return responder("Gracias \u2705\n\nCu\u00e9ntame brevemente tu situaci\u00f3n (en 2 o 3 oraciones). Esto es para que el abogado llegue preparado a la llamada.");
   }
 
   // Descripcion
   if (s.paso === "esperar_descripcion") {
-    if (msg.length < 10) return enviar(telefono, "Por favor dame un poco m\u00e1s de detalle para que el abogado pueda ayudarte mejor.");
+    if (msg.length < 10) return responder("Por favor dame un poco m\u00e1s de detalle para que el abogado pueda ayudarte mejor.");
     s.descripcion = msg;
     s.paso        = "esperar_ventana";
-    return enviar(telefono, "Anotado \ud83d\udcdd\n\n\u00bfEn qu\u00e9 horario prefieres que el abogado te llame?\n\n1\ufe0f\u20e3 8:00am - 12:00pm\n2\ufe0f\u20e3 12:00pm - 4:00pm\n3\ufe0f\u20e3 4:00pm - 8:00pm\n\nResponde con 1, 2 o 3.");
+    return responder("Anotado \ud83d\udcdd\n\n\u00bfEn qu\u00e9 horario prefieres que el abogado te llame?\n\n1\ufe0f\u20e3 8:00am - 12:00pm\n2\ufe0f\u20e3 12:00pm - 4:00pm\n3\ufe0f\u20e3 4:00pm - 8:00pm\n\nResponde con 1, 2 o 3.");
   }
 
   // Ventana horaria
   if (s.paso === "esperar_ventana") {
-    if (!VENTANAS[msg]) return enviar(telefono, "Por favor responde con *1*, *2* o *3* para elegir tu horario.");
+    if (!VENTANAS[msg]) return responder("Por favor responde con *1*, *2* o *3* para elegir tu horario.");
     s.ventana  = VENTANAS[msg];
     s.telefono = telefono;
     s.paso     = "completado";
 
     await guardarEnSheets(s);
-    await enviar(telefono, mensajeConfirmacion(s));
+    await responder(mensajeConfirmacion(s));
     await avisarLicenciado(s);
   }
 }
@@ -326,6 +357,28 @@ app.post("/webhook", async (req, res) => {
     console.error("Error procesando webhook: " + err.message);
   }
 });
+
+// Copia de prueba: chat en el navegador
+const PAGINA_PRUEBA = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Prueba bot Camino Verde</title>
+<style>body{margin:0;font-family:system-ui,sans-serif;background:#efeae2;display:flex;flex-direction:column;height:100vh}header{background:#1f5135;color:#fff;padding:12px 16px;font-weight:600}header small{display:block;font-weight:400;opacity:.8}#c{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px}.m{max-width:80%;padding:8px 10px;border-radius:8px;white-space:pre-wrap;line-height:1.35;font-size:15px;box-shadow:0 1px 1px #0002}.yo{align-self:flex-end;background:#d9fdd3}.bot{align-self:flex-start;background:#fff}form{display:flex;gap:8px;padding:8px;background:#f0f0f0}input{flex:1;padding:10px;border-radius:20px;border:1px solid #ccc;font-size:15px}button{background:#1f5135;color:#fff;border:0;border-radius:20px;padding:0 16px}</style></head>
+<body><header>Despacho Jurídico Camino Verde<small>Copia de prueba del bot</small></header><div id="c"></div><form id="f"><input id="t" autocomplete="off" placeholder="Escribe un mensaje"><button>Enviar</button></form>
+<script>const q=new URLSearchParams(location.search),clave=q.get("clave"),tel="prueba-"+Math.random().toString(36).slice(2,8);const c=document.getElementById("c");function pon(t,k){const d=document.createElement("div");d.className="m "+k;d.textContent=t.replace(/\*([^*]+)\*/g,"$1").replace(/_([^_]+)_/g,"$1");c.appendChild(d);c.scrollTop=1e9}
+async function manda(t){pon(t,"yo");const r=await fetch("/prueba/mensaje",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({clave,telefono:tel,texto:t})});const j=await r.json();(j.mensajes||[j.error||"Error"]).forEach(m=>pon(m,"bot"))}
+document.getElementById("f").onsubmit=e=>{e.preventDefault();const i=document.getElementById("t");if(i.value.trim()){manda(i.value.trim());i.value=""}};if(q.get("m"))q.get("m").split("|").reduce((p,t)=>p.then(()=>manda(t)),Promise.resolve())</script></body></html>`;
+
+if (MODO_PRUEBA && PRUEBA_CLAVE) {
+  app.get("/prueba", (req, res) => {
+    if (req.query.clave !== PRUEBA_CLAVE) return res.sendStatus(404);
+    res.send(PAGINA_PRUEBA);
+  });
+  app.post("/prueba/mensaje", async (req, res) => {
+    const b = req.body || {};
+    if (b.clave !== PRUEBA_CLAVE || !b.texto) return res.sendStatus(404);
+    const salida = [];
+    await procesarMensaje(String(b.telefono || "prueba").substring(0, 40), String(b.texto).substring(0, 1000), salida);
+    res.json({ mensajes: salida });
+  });
+}
 
 // Health check
 app.get("/", (req, res) => res.send("Bot Camino Verde activo"));
