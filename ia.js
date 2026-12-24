@@ -245,8 +245,19 @@ function armarCita(d, base) {
     detalle = "\ud83d\udcde El Lic. Sergio Hern\u00e1ndez te llama " + dia + " entre " + v.texto + " a este n\u00famero.";
   }
   const BONITO = { "Regularizacion de Predio": "Regularizaci\u00f3n de predio", "Herencia y Testamento": "Herencia y testamento", "Otros": "Orientaci\u00f3n legal" };
+  const PAPELES = {
+    "Regularizacion de Predio": "tu contrato de compraventa y alg\u00fan recibo de predial, agua o luz",
+    "Herencia y Testamento": "el acta de defunci\u00f3n y los papeles de la casa que tengas",
+    "Divorcio": "tu acta de matrimonio y las actas de nacimiento de tus hijos",
+    "Manutenci\u00f3n": "las actas de nacimiento de tus hijos",
+    "Despidos": "tus recibos de pago, gafete o cualquier papel del trabajo",
+    "Conflicto laboral": "tus recibos de pago y cualquier papel del trabajo",
+    "Contratos": "el contrato o documento, sin firmarlo todav\u00eda si a\u00fan no lo firmas",
+    "Concubinato": "las actas de nacimiento de tus hijos y comprobantes de que viven juntos",
+  };
+  const papeles = !d.urgente && PAPELES[caso] ? "\n\ud83d\udcc4 Ten a la mano " + PAPELES[caso] + "." : "";
   const confirmacion = "\u2705 \u00a1Listo, " + d.nombre.split(" ")[0] + "! Tu cita qued\u00f3 apartada.\n\n" +
-    "\ud83d\udccb Tema: " + (BONITO[caso] || caso) + "\n" + detalle + "\n\n" +
+    "\ud83d\udccb Tema: " + (BONITO[caso] || caso) + "\n" + detalle + papeles + "\n\n" +
     "La primera orientaci\u00f3n no tiene costo y lo que nos cuentas es confidencial. Si se te complica, escr\u00edbenos aqu\u00ed y lo movemos.\n\n" +
     "legalcaminoverde.com \u00b7 @legal.caminoverde\n_Despacho Jur\u00eddico Camino Verde - Hern\u00e1ndez y Asociados_";
   const prefijo = (d.urgente ? "URGENTE. " : "") + (d.para_quien && !/^la persona$/i.test(d.para_quien) ? "Para: " + d.para_quien + ". " : "");
