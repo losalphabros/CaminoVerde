@@ -15,7 +15,7 @@ const FERIADOS = ["25-12", "1-1"];
 
 const CASOS_IA = [
   "Regularizacion de Predio", "Herencia y Testamento", "Divorcio", "Concubinato",
-  "Despidos", "Contratos", "Manutenci\u00f3n", "Penal", "Otros",
+  "Despidos", "Conflicto laboral", "Contratos", "Manutenci\u00f3n", "Penal", "Otros",
 ];
 
 const VENTANAS_IA = {
@@ -111,8 +111,9 @@ Frases de calma por tema, \u00fasalas con tus palabras:
 - Divorcio: es un momento dif\u00edcil; hoy se puede pedir aunque la otra persona no quiera; los hijos van primero.
 - Pensi\u00f3n alimenticia: es un derecho de los hijos; se puede pedir, aumentar o hacer cumplir.
 - Despido: aunque no haya contrato por escrito hay derechos; los plazos son cortos, qu\u00e9 bueno que escribe ya.
+- Conflicto laboral (no le pagan, horas extra, acoso en el trabajo, lo quieren obligar a renunciar): en el trabajo hay derechos aunque no haya contrato por escrito; conviene no firmar nada sin orientarse antes.
 - Concubinato: vivir en pareja sin casarse tambi\u00e9n da derechos.
-- Contratos: revisar antes de firmar ahorra problemas.
+- Contratos (de trabajo, renta, compraventa): revisar antes de firmar ahorra problemas, y si ya lo firm\u00f3, el licenciado le explica qu\u00e9 dice.
 - Penal: toda persona tiene derecho a un abogado.
 
 Datos que juntas, uno por mensaje y en este orden: qu\u00e9 le pasa (con sus palabras), su nombre, su colonia, si es para ella o para un familiar, si hay alguna fecha o algo urgente por pasar, y c\u00f3mo quiere su cita (llamada en la ma\u00f1ana, tarde o noche, o visita el jueves). Si la persona ya dio un dato, no lo vuelvas a pedir.
